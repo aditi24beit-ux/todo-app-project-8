@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard/Dashboard';
 import AddTask from './pages/AddTask/AddTask';
 import TaskList from './pages/TaskList/TaskList';
 import Insights from './pages/Insights/Insights';
+import ProcrastinationAnalyzer from './pages/ProcrastinationAnalyzer/ProcrastinationAnalyzer';
 import AdminDashboard from './pages/Admin/AdminDashboard';
 import ManageUsers from './pages/Admin/ManageUsers';
 import AdminAllTasks from './pages/Admin/AdminAllTasks';
@@ -58,6 +59,14 @@ function App() {
               }
             />
 
+            <Route
+              path="/analyzer"
+              element={
+                <ProtectedRoute>
+                  <ProcrastinationAnalyzer />
+                </ProtectedRoute>
+              }
+            />
             {/* Protected Admin Routes */}
             <Route
               path="/admin"
