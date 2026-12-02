@@ -1,10 +1,10 @@
 
 from datetime import date, datetime
 from typing import Optional, Literal
+
 from pydantic import BaseModel, ConfigDict
 
 
-# Data required when creating a task
 class TaskCreate(BaseModel):
     title: str
     description: Optional[str] = None
@@ -12,7 +12,6 @@ class TaskCreate(BaseModel):
     due_date: Optional[date] = None
 
 
-# Data allowed when updating a task
 class TaskUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
@@ -21,7 +20,6 @@ class TaskUpdate(BaseModel):
     due_date: Optional[date] = None
 
 
-# Data returned when viewing a task
 class TaskResponse(BaseModel):
     id: int
     user_id: int
@@ -32,5 +30,6 @@ class TaskResponse(BaseModel):
     due_date: Optional[date] = None
     created_at: datetime
     updated_at: datetime
+    completed_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
