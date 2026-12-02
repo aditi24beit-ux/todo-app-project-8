@@ -3,12 +3,20 @@
     {
       "date": "2026-12-01",
       "completedTasks": 2,
-      "taskTitles": ["Write release notes", "Review pull request"]
+      "taskTitles": [
+        "Write release notes",
+        "Review pull request"
+      ]
     },
     {
       "date": "2026-12-02",
       "completedTasks": 4,
-      "taskTitles": ["Update roadmap", "Share design", "Review metrics", "Send invoice"]
+      "taskTitles": [
+        "Update roadmap",
+        "Share design",
+        "Review metrics",
+        "Send invoice"
+      ]
     },
     {
       "date": "2026-12-03",
@@ -22,72 +30,72 @@
       "title": "Book meeting room",
       "status": "completed",
       "priority": "high",
-      "dueDate": "2026-11-30",
-      "createdAt": "2026-11-20",
-      "completedAt": "2026-11-29"
+      "due_date": "2026-11-30",
+      "created_at": "2026-11-20",
+      "updated_at": "2026-11-29"
     },
     {
       "id": "late",
       "title": "Send invoice",
       "status": "completed",
       "priority": "medium",
-      "dueDate": "2026-11-30",
-      "createdAt": "2026-11-29",
-      "completedAt": "2026-12-01"
+      "due_date": "2026-11-30",
+      "created_at": "2026-11-29",
+      "updated_at": "2026-12-01"
     },
     {
       "id": "overdue",
       "title": "Update roadmap",
       "status": "pending",
       "priority": "high",
-      "dueDate": "2026-12-01",
-      "createdAt": "2026-11-28",
-      "completedAt": null
+      "due_date": "2026-12-01",
+      "created_at": "2026-11-28",
+      "updated_at": "2026-11-28"
     },
     {
       "id": "due-today-low",
       "title": "Review metrics",
       "status": "pending",
       "priority": "low",
-      "dueDate": "2026-12-02",
-      "createdAt": "2026-12-01",
-      "completedAt": null
+      "due_date": "2026-12-02",
+      "created_at": "2026-12-01",
+      "updated_at": "2026-12-01"
     },
     {
       "id": "due-today-medium",
       "title": "Share design",
       "status": "pending",
       "priority": "medium",
-      "dueDate": "2026-12-02",
-      "createdAt": "2026-11-20",
-      "completedAt": null
+      "due_date": "2026-12-02",
+      "created_at": "2026-11-20",
+      "updated_at": "2026-11-20"
     },
     {
       "id": "due-today-high",
       "title": "Confirm launch plan",
       "status": "pending",
       "priority": "high",
-      "dueDate": "2026-12-02",
-      "createdAt": "2026-11-20",
-      "completedAt": null
+      "due_date": "2026-12-02",
+      "created_at": "2026-11-20",
+      "updated_at": "2026-11-20"
     },
     {
       "id": "due-later",
       "title": "Prepare workshop",
       "status": "pending",
       "priority": "low",
-      "dueDate": "2026-12-04",
-      "createdAt": "2026-11-15",
-      "completedAt": null
+      "due_date": "2026-12-04",
+      "created_at": "2026-11-15",
+      "updated_at": "2026-11-15"
     },
     {
       "id": "no-deadline",
       "title": "Organize notes",
       "status": "pending",
       "priority": "medium",
-      "dueDate": null,
-      "createdAt": "2026-11-01",
-      "completedAt": null
+      "due_date": null,
+      "created_at": "2026-11-01",
+      "updated_at": "2026-11-01"
     }
   ]
 }

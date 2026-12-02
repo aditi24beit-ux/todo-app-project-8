@@ -21,11 +21,11 @@ export function BacklogAging({ tasks, today = localToday() }: BacklogAgingProps)
   let missingCreationDate = 0;
 
   tasks.filter((task) => task.status !== 'completed').forEach((task) => {
-    if (!task.createdAt) {
+    if (!task.created_at) {
       missingCreationDate += 1;
       return;
     }
-    const ageInDays = daysBetween(task.createdAt, today);
+    const ageInDays = daysBetween(task.created_at, today);
     if (ageInDays === null) {
       missingCreationDate += 1;
       return;
@@ -69,7 +69,7 @@ export function BacklogAging({ tasks, today = localToday() }: BacklogAgingProps)
       </div>
 
       {missingCreationDate > 0 && (
-        <p className="analytics-hint">{missingCreationDate} unfinished {missingCreationDate === 1 ? 'task has' : 'tasks have'} no creation date and are excluded from age groups.</p>
+        <p className="analytics-hint">{missingCreationDate} unfinished {missingCreationDate === 1 ? 'task has' : 'tasks have'} no valid creation date and are excluded from age groups.</p>
       )}
     </section>
   );

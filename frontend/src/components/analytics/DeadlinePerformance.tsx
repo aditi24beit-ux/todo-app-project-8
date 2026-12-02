@@ -12,14 +12,17 @@ export function DeadlinePerformance({ tasks, today = localToday() }: DeadlinePer
   const titleId = useId();
   const todayKey = toDateKey(today) ?? localToday();
   const performance = { onTime: 0, late: 0, overdue: 0 };
+  let estimatedCompletionDates = 0;
 
   tasks.forEach((task) => {
-    const dueDate = task.dueDate ? toDateKey(task.dueDate) : null;
+    const dueDate = task.due_date ? toDateKey(task.due_date) : null;
     if (!dueDate) return;
 
-    if (task.status === 'completed' && task.completedAt) {
-      const completedDate = toDateKey(task.completedAt);
+    const completionTimestamp = task.completed_at ?? task.updated_at;
+    if (task.status === 'completed' && completionTimestamp) {
+      const completedDate = toDateKey(completionTimestamp);
       if (!completedDate) return;
+      if (!task.completed_at) estimatedCompletionDates += 1;
       if (completedDate <= dueDate) performance.onTime += 1;
       else performance.late += 1;
     } else if (task.status === 'pending' && dueDate < todayKey) {
@@ -62,6 +65,11 @@ export function DeadlinePerformance({ tasks, today = localToday() }: DeadlinePer
         })}
       </div>
       {total === 0 && <p className="analytics-hint">No dated tasks are available for deadline analysis.</p>}
+      {estimatedCompletionDates > 0 && (
+        <p className="analytics-hint">
+          Completion timing uses the last updated timestamp for {estimatedCompletionDates} completed {estimatedCompletionDates === 1 ? 'task' : 'tasks'} without a completion timestamp.
+        </p>
+      )}
     </section>
   );
 }

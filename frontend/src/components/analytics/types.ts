@@ -12,7 +12,8 @@ export interface AnalyticsTask {
   title: string;
   status?: AnalyticsTaskStatus;
   priority?: PriorityLevel;
-  dueDate?: string | null;
-  createdAt?: string | null;
-  completedAt?: string | null;
+  due_date?: string | null;
+  created_at?: string | null;
+  completed_at?: string | null;
+  updated_at?: string | null;
 }

@@ -64,6 +64,7 @@ describe('analytics visualization components', () => {
     expect(region.textContent).toContain('Completed on time1');
     expect(region.textContent).toContain('Completed late1');
     expect(region.textContent).toContain('Currently overdue1');
+    expect(region.textContent).toContain('last updated timestamp');
   });
 
   it('shows task counts and proportions for each priority', () => {

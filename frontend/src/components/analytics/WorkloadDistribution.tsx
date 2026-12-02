@@ -30,7 +30,7 @@ export function WorkloadDistribution({
   const dates = Array.from({ length: dayCount }, (_, index) => addDays(startDate, index));
   const pendingTasks = tasks.filter((task) => task.status !== 'completed');
   const datedTasks = pendingTasks
-    .map((task) => ({ task, dueDate: task.dueDate ? toDateKey(task.dueDate) : null }))
+    .map((task) => ({ task, dueDate: task.due_date ? toDateKey(task.due_date) : null }))
     .filter((item): item is { task: AnalyticsTask; dueDate: string } => item.dueDate !== null);
   const overdueTasks = datedTasks.filter(({ dueDate }) => dueDate < startDate);
   const tasksByDate = new Map<string, AnalyticsTask[]>();
@@ -45,7 +45,7 @@ export function WorkloadDistribution({
   const workloadWarningThreshold = highWorkloadThreshold ?? deriveHighWorkloadThreshold(counts);
   const maxCount = Math.max(1, ...counts);
   const selectedTasks = selectedDate ? tasksByDate.get(selectedDate) ?? [] : [];
-  const noDeadlineCount = pendingTasks.filter((task) => !task.dueDate).length;
+  const noDeadlineCount = pendingTasks.filter((task) => !task.due_date).length;
   const upcomingCount = counts.reduce((sum, count) => sum + count, 0);
 
   return (
