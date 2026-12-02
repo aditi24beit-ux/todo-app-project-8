@@ -247,6 +247,22 @@ export default function TaskList() {
                           <span className="table-due-date">
                             {t.due_date || 'No due date'}
                           </span>
+                          {typeof t.postponement_count === 'number' && t.postponement_count > 0 && (
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                marginLeft: '6px',
+                                fontSize: '10px',
+                                fontWeight: 600,
+                                padding: '2px 6px',
+                                borderRadius: '999px',
+                                background: t.postponement_count >= 2 ? '#fef2f2' : '#fff7e8',
+                                color: t.postponement_count >= 2 ? '#b91c1c' : '#b45309',
+                              }}
+                            >
+                              ↻ {t.postponement_count}x
+                            </span>
+                          )}
                         </td>
 
                         {/* Priority Col */}
