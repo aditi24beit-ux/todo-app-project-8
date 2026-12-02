@@ -42,6 +42,7 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   due_date: string | null;
+  postponement_count?: number;
   created_at: string;
   updated_at: string;
   owner_name?: string; // Cross-referenced client-side in admin views

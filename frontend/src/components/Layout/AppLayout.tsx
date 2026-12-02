@@ -79,6 +79,14 @@ export default function AppLayout({ children, pageTitle }: AppLayoutProps) {
                 <span className="nav-icon">🤖</span>
                 <span>AI Insights</span>
               </NavLink>
+              <NavLink
+                to="/analyzer"
+                className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}
+                onClick={closeMobileMenu}
+              >
+                <span className="nav-icon">🧠</span>
+                <span>AI Analyzer</span>
+              </NavLink>
             </>
           )}
         </nav>

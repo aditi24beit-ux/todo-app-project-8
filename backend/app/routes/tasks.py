@@ -1,17 +1,50 @@
 
-from fastapi import APIRouter, HTTPException, status, Depends
-from sqlalchemy.orm import Session
-from sqlalchemy import func
 from typing import Optional
+
+from fastapi import APIRouter, HTTPException, status, Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.user import User
 from app.models.task import Task
 from app.models.task_event import TaskEvent
+from app.models.task_history import TaskHistory
 from app.schemas.task import TaskCreate, TaskResponse, TaskUpdate
 from app.dependencies.auth import get_current_user
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+
+def _attach_postponement_counts(
+    db: Session,
+    user_id: int,
+    tasks: list[Task]
+) -> list[Task]:
+    if not tasks:
+        return tasks
+
+    task_ids = [task.id for task in tasks]
+
+    counts = dict(
+        db.query(TaskHistory.task_id, func.count(TaskHistory.id))
+        .filter(
+            TaskHistory.user_id == user_id,
+            TaskHistory.task_id.in_(task_ids)
+        )
+        .filter(
+            TaskHistory.old_due_date.isnot(None),
+            TaskHistory.new_due_date.isnot(None),
+            TaskHistory.new_due_date > TaskHistory.old_due_date
+        )
+        .group_by(TaskHistory.task_id)
+        .all()
+    )
+
+    for task in tasks:
+        setattr(task, "postponement_count", counts.get(task.id, 0))
+
+    return tasks
 
 
 @router.get("/", response_model=list[TaskResponse])
@@ -22,26 +55,24 @@ def get_tasks(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    query = db.query(Task).filter(
-        Task.user_id == current_user.id
-    )
+    query = db.query(Task).filter(Task.user_id == current_user.id)
 
-    # Filter tasks by status
     if status_filter:
         query = query.filter(Task.status == status_filter)
 
-    # Search tasks by title
     if q:
         query = query.filter(Task.title.ilike(f"%{q}%"))
 
-    # Sort tasks
     if sort == "created_at":
         query = query.order_by(Task.created_at.desc())
-
     elif sort == "due_date":
         query = query.order_by(Task.due_date.asc())
 
-    return query.all()
+    tasks = query.all()
+
+    return _attach_postponement_counts(
+        db, current_user.id, tasks
+    )
 
 
 @router.post(
@@ -66,7 +97,6 @@ def create_task(
         db.add(new_task)
         db.flush()
 
-        # Record task creation
         creation_event = TaskEvent(
             task_id=new_task.id,
             user_id=current_user.id,
@@ -107,6 +137,8 @@ def update_task(
     update_data = task_data.model_dump(exclude_unset=True)
     events = []
 
+    old_due_date = task.due_date
+
     try:
         # Track status changes
         if "status" in update_data:
@@ -114,48 +146,54 @@ def update_task(
             old_status = task.status
 
             if old_status != new_status:
-
                 if old_status == "pending" and new_status == "completed":
                     task.completed_at = func.now()
 
-                    events.append(
-                        TaskEvent(
-                            task_id=task.id,
-                            user_id=current_user.id,
-                            event_type="completed",
-                            old_value="pending",
-                            new_value="completed"
-                        )
-                    )
+                    events.append(TaskEvent(
+                        task_id=task.id,
+                        user_id=current_user.id,
+                        event_type="completed",
+                        old_value="pending",
+                        new_value="completed"
+                    ))
 
                 elif old_status == "completed" and new_status == "pending":
                     task.completed_at = None
 
-                    events.append(
-                        TaskEvent(
-                            task_id=task.id,
-                            user_id=current_user.id,
-                            event_type="reopened",
-                            old_value="completed",
-                            new_value="pending"
-                        )
-                    )
-
-        # Track deadline changes
-        if "due_date" in update_data:
-            old_date = task.due_date
-            new_date = update_data["due_date"]
-
-            if old_date != new_date:
-                events.append(
-                    TaskEvent(
+                    events.append(TaskEvent(
                         task_id=task.id,
                         user_id=current_user.id,
-                        event_type="deadline_changed",
-                        old_value=old_date.isoformat() if old_date else None,
-                        new_value=new_date.isoformat() if new_date else None
-                    )
+                        event_type="reopened",
+                        old_value="completed",
+                        new_value="pending"
+                    ))
+
+        # Track deadline changes in both history systems
+        if "due_date" in update_data:
+            new_due_date = update_data["due_date"]
+
+            if old_due_date != new_due_date:
+                history = TaskHistory(
+                    task_id=task.id,
+                    user_id=current_user.id,
+                    old_due_date=old_due_date,
+                    new_due_date=new_due_date
                 )
+                db.add(history)
+
+                events.append(TaskEvent(
+                    task_id=task.id,
+                    user_id=current_user.id,
+                    event_type="deadline_changed",
+                    old_value=(
+                        old_due_date.isoformat()
+                        if old_due_date else None
+                    ),
+                    new_value=(
+                        new_due_date.isoformat()
+                        if new_due_date else None
+                    )
+                ))
 
         # Track priority changes
         if "priority" in update_data:
@@ -163,24 +201,18 @@ def update_task(
             new_priority = update_data["priority"]
 
             if old_priority != new_priority:
-                events.append(
-                    TaskEvent(
-                        task_id=task.id,
-                        user_id=current_user.id,
-                        event_type="priority_changed",
-                        old_value=old_priority,
-                        new_value=new_priority
-                    )
-                )
+                events.append(TaskEvent(
+                    task_id=task.id,
+                    user_id=current_user.id,
+                    event_type="priority_changed",
+                    old_value=old_priority,
+                    new_value=new_priority
+                ))
 
-        # Apply all requested task updates
+        # Apply requested task updates
         for key, value in update_data.items():
-            if key not in ("status", "due_date", "priority"):
-                setattr(task, key, value)
-            else:
-                setattr(task, key, value)
+            setattr(task, key, value)
 
-        # Save task changes and events together
         if events:
             db.add_all(events)
 
@@ -190,6 +222,8 @@ def update_task(
     except Exception:
         db.rollback()
         raise
+
+    _attach_postponement_counts(db, current_user.id, [task])
 
     return task
 
@@ -214,9 +248,7 @@ def delete_task(
     db.delete(task)
     db.commit()
 
-    return {
-        "message": "Task deleted successfully"
-    }
+    return {"message": "Task deleted successfully"}
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
@@ -235,5 +267,7 @@ def get_task(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found"
         )
+
+    _attach_postponement_counts(db, current_user.id, [task])
 
     return task
