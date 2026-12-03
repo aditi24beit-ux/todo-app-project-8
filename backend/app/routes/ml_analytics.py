@@ -66,6 +66,7 @@ def post_completion_estimate(
                 detail="Task not found",
             )
         task_input = {
+            "user_id": current_user.id,
             "title": target.title,
             "description": target.description,
             "priority": target.priority,
@@ -79,6 +80,7 @@ def post_completion_estimate(
                 detail="Either task_id or a non-empty title must be provided.",
             )
         task_input = {
+            "user_id": current_user.id,
             "title": payload.title,
             "description": payload.description,
             "priority": payload.priority,

@@ -71,10 +71,13 @@ class CompletionEstimateRequest(BaseModel):
 class CompletionModelInfo(BaseModel):
     model_name: str
     trained_on_synthetic: bool
+    evaluation_scope: Literal["synthetic_benchmark", "real_database"] = "synthetic_benchmark"
+    task_data_source: Literal["real_user", "synthetic_demo", "mixed", "none"] = "none"
     test_mae_hours: Optional[float] = None
     baseline_mae_hours: Optional[float] = None
     mae_improvement_vs_baseline_pct: Optional[float] = None
     reliable_user_completed_tasks: int
+    demo_completed_task_count: int = 0
 
 
 class CompletionEstimateResponse(BaseModel):

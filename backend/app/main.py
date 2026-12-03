@@ -4,16 +4,24 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 
 from app.database.connection import Base, engine
-from app.models import User, Task, TaskHistory
-from app.routes import auth, tasks, admin, insights, procrastination
+from app.models import User, Task, TaskEvent, TaskHistory
+from app.routes import auth, tasks, admin, insights, procrastination, ml_analytics
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Create database tables if they do not exist
     Base.metadata.create_all(bind=engine)
+    # Ensure completed_at column exists on pre-existing tasks tables
+    inspector = inspect(engine)
+    if inspector.has_table("tasks"):
+        existing_cols = {col["name"] for col in inspector.get_columns("tasks")}
+        if "completed_at" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE tasks ADD COLUMN completed_at TIMESTAMP NULL"))
     yield
 
 
@@ -42,6 +50,7 @@ app.include_router(tasks.router)
 app.include_router(admin.router)
 app.include_router(insights.router)
 app.include_router(procrastination.router)
+app.include_router(ml_analytics.router)
 
 
 @app.get("/")

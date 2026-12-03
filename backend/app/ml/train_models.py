@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from app.ml.completion_estimator import (
-    DEFAULT_MODEL_PATH,
+    REAL_MODEL_PATH,
+    SYNTHETIC_MODEL_PATH,
     train_and_evaluate_completion_model,
 )
 
@@ -74,7 +75,10 @@ def generate_synthetic_benchmark_tasks(n_tasks: int = 160, seed: int = 42) -> li
 
 
 def load_tasks_from_db() -> list[Any]:
-    """Load tasks from the configured database if Task.completed_at exists."""
+    """
+    Load all historical tasks from the configured database so pending tasks
+    also contribute to per-user open_workload_at_creation context.
+    """
     from app.database.session import SessionLocal
     from app.models.task import Task
 
@@ -86,7 +90,7 @@ def load_tasks_from_db() -> list[Any]:
 
     db = SessionLocal()
     try:
-        return db.query(Task).filter(Task.status == "completed").all()
+        return db.query(Task).all()
     finally:
         db.close()
 
@@ -107,20 +111,22 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_MODEL_PATH,
-        help="Output path for serialized .joblib artifact.",
+        default=None,
+        help="Optional output path for serialized .joblib artifact.",
     )
     args = parser.parse_args()
 
     if args.synthetic:
         raw_tasks = generate_synthetic_benchmark_tasks()
+        out_path = args.output or SYNTHETIC_MODEL_PATH
         result = train_and_evaluate_completion_model(
-            raw_tasks, model_path=args.output, trained_on_synthetic=True
+            raw_tasks, model_path=out_path, trained_on_synthetic=True
         )
     else:
         raw_tasks = load_tasks_from_db()
+        out_path = args.output or REAL_MODEL_PATH
         result = train_and_evaluate_completion_model(
-            raw_tasks, model_path=args.output, trained_on_synthetic=False
+            raw_tasks, model_path=out_path, trained_on_synthetic=False
         )
 
     print(json.dumps(result, indent=2))

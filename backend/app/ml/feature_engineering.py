@@ -27,6 +27,7 @@ class TaskRecord:
     due_date: Optional[date]
     created_at: datetime
     completed_at: Optional[datetime] = None
+    user_id: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,9 @@ def normalize_tasks(raw_tasks: Iterable[Any]) -> list[TaskRecord]:
             # Invalid timestamp ordering; ignore unreliable completion timestamp
             completed_at = None
 
+        raw_user_id = getter("user_id")
+        user_id = int(raw_user_id) if raw_user_id is not None else None
+
         records.append(
             TaskRecord(
                 id=int(getter("id") or 0),
@@ -122,6 +126,7 @@ def normalize_tasks(raw_tasks: Iterable[Any]) -> list[TaskRecord]:
                 due_date=_to_date(getter("due_date")),
                 created_at=created_at,
                 completed_at=completed_at,
+                user_id=user_id,
             )
         )
     return records
@@ -180,9 +185,11 @@ def extract_task_creation_features(
     title_clean = task.title.strip()
     desc_clean = (task.description or "").strip()
 
-    # Open workload at the exact moment this task was created
+    # Open workload at the exact moment this task was created (isolated per user)
     open_workload = 0
     for other in all_tasks:
+        if task.user_id is not None and other.user_id is not None and other.user_id != task.user_id:
+            continue
         if other.id == task.id and other.created_at == task.created_at:
             continue
         if other.created_at < task.created_at:

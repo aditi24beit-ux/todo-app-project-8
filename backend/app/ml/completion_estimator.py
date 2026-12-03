@@ -26,7 +26,10 @@ from app.ml.feature_engineering import (
 
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent / "artifacts"
-DEFAULT_MODEL_PATH = ARTIFACTS_DIR / "completion_estimator.joblib"
+REAL_MODEL_PATH = ARTIFACTS_DIR / "completion_estimator_real.joblib"
+SYNTHETIC_MODEL_PATH = ARTIFACTS_DIR / "completion_estimator_synthetic.joblib"
+LEGACY_SYNTHETIC_PATH = ARTIFACTS_DIR / "completion_estimator.joblib"
+DEFAULT_MODEL_PATH = REAL_MODEL_PATH
 
 FEATURE_ORDER = [
     "priority_encoded",
@@ -42,6 +45,7 @@ FEATURE_ORDER = [
 ]
 
 MIN_TRAINING_SAMPLES = 20
+DEMO_TASK_PREFIX = "[ML-DEMO] "
 
 
 def prepare_completion_dataset(
@@ -77,13 +81,15 @@ def prepare_completion_dataset(
 
 def train_and_evaluate_completion_model(
     raw_tasks: list[Any],
-    model_path: Path = DEFAULT_MODEL_PATH,
+    model_path: Optional[Path] = None,
     trained_on_synthetic: bool = False,
 ) -> dict[str, Any]:
     """
     Train RandomForest & GradientBoosting regressors vs Median baseline
     using a strict chronological 80/20 split and MAE evaluation.
     """
+    if model_path is None:
+        model_path = SYNTHETIC_MODEL_PATH if trained_on_synthetic else REAL_MODEL_PATH
     X, y, valid_tasks = prepare_completion_dataset(raw_tasks)
     n_samples = len(valid_tasks)
 
@@ -174,12 +180,11 @@ def train_and_evaluate_completion_model(
     }
 
 
-def load_completion_artifact(model_path: Path = DEFAULT_MODEL_PATH) -> Optional[dict[str, Any]]:
-    """Load persisted completion-time model artifact safely if available."""
-    if not model_path.exists():
+def _load_single_artifact(path: Path) -> Optional[dict[str, Any]]:
+    if not path.exists():
         return None
     try:
-        artifact = joblib.load(model_path)
+        artifact = joblib.load(path)
         if not isinstance(artifact, dict) or "model" not in artifact:
             return None
         return artifact
@@ -187,10 +192,26 @@ def load_completion_artifact(model_path: Path = DEFAULT_MODEL_PATH) -> Optional[
         return None
 
 
+def load_completion_artifact(model_path: Optional[Path] = None) -> Optional[dict[str, Any]]:
+    """
+    Load persisted completion-time model artifact safely if available.
+    When model_path is None, prefers the real-data artifact and falls back
+    to the synthetic benchmark artifact if no real model has been trained yet.
+    """
+    if model_path is not None:
+        return _load_single_artifact(model_path)
+
+    for candidate in (REAL_MODEL_PATH, SYNTHETIC_MODEL_PATH, LEGACY_SYNTHETIC_PATH):
+        loaded = _load_single_artifact(candidate)
+        if loaded is not None:
+            return loaded
+    return None
+
+
 def estimate_completion_time(
     task_input: dict[str, Any],
     user_raw_tasks: list[Any],
-    model_path: Path = DEFAULT_MODEL_PATH,
+    model_path: Optional[Path] = None,
     require_real_history: bool = False,
 ) -> dict[str, Any]:
     """
@@ -212,26 +233,53 @@ def estimate_completion_time(
         }
 
     user_tasks = normalize_tasks(user_raw_tasks)
-    reliable_user_completed = sum(
-        1 for t in user_tasks if t.status == "completed" and t.completed_at is not None
+    real_user_completed = sum(
+        1
+        for t in user_tasks
+        if t.status == "completed"
+        and t.completed_at is not None
+        and not t.title.startswith(DEMO_TASK_PREFIX)
     )
+    demo_completed = sum(
+        1
+        for t in user_tasks
+        if t.status == "completed"
+        and t.completed_at is not None
+        and t.title.startswith(DEMO_TASK_PREFIX)
+    )
+    has_demo = any(t.title.startswith(DEMO_TASK_PREFIX) for t in user_tasks)
+    has_real = any(not t.title.startswith(DEMO_TASK_PREFIX) for t in user_tasks)
+    if has_demo and has_real:
+        task_data_source = "mixed"
+    elif has_demo:
+        task_data_source = "synthetic_demo"
+    elif has_real:
+        task_data_source = "real_user"
+    else:
+        task_data_source = "none"
 
-    if require_real_history and reliable_user_completed < 5:
+    is_synth_model = bool(artifact.get("trained_on_synthetic", False))
+    eval_scope = "synthetic_benchmark" if is_synth_model else "real_database"
+
+    if require_real_history and real_user_completed < 5:
         return {
             "status": "insufficient_data",
             "message": (
-                "Reliable user completion timestamps (tasks.completed_at) are unavailable "
+                "Reliable real-user completion timestamps (tasks.completed_at) are unavailable "
                 "for personalized completion-time estimation."
             ),
             "estimated_hours": None,
             "estimated_days": None,
             "model_info": {
                 "model_name": artifact["model_name"],
-                "trained_on_synthetic": bool(artifact.get("trained_on_synthetic", False)),
-                "reliable_user_completed_tasks": reliable_user_completed,
+                "trained_on_synthetic": is_synth_model,
+                "evaluation_scope": eval_scope,
+                "task_data_source": task_data_source,
+                "reliable_user_completed_tasks": real_user_completed,
+                "demo_completed_task_count": demo_completed,
             },
             "warnings": [
-                "Database tasks currently lack a completed_at timestamp column."
+                "Insufficient real user tasks with completed_at timestamps."
             ],
         }
 
@@ -240,6 +288,7 @@ def estimate_completion_time(
         [
             {
                 "id": -1,
+                "user_id": task_input.get("user_id"),
                 "title": task_input.get("title", ""),
                 "description": task_input.get("description"),
                 "status": "pending",
@@ -270,14 +319,18 @@ def estimate_completion_time(
     pred_days = round(pred_hours / 24.0, 2)
 
     warnings: list[str] = []
-    if artifact.get("trained_on_synthetic", False):
+    if is_synth_model:
         warnings.append(
-            "Model artifact was trained on synthetic benchmark fixtures because "
-            "tasks.completed_at is not yet present in the production database."
+            "Model artifact was trained and evaluated on synthetic benchmark fixtures "
+            "(not validated on real user completion history)."
         )
-    if reliable_user_completed == 0:
+    if task_data_source == "synthetic_demo":
         warnings.append(
-            "No completed_at timestamps found in your task history; open_workload_at_creation "
+            "User task history consists of synthetic [ML-DEMO] records rather than real user activity."
+        )
+    elif real_user_completed == 0:
+        warnings.append(
+            "No real completed_at timestamps found in your task history; open_workload_at_creation "
             "was computed from currently pending tasks."
         )
 
@@ -289,11 +342,14 @@ def estimate_completion_time(
         "features_used": features,
         "model_info": {
             "model_name": artifact["model_name"],
-            "trained_on_synthetic": bool(artifact.get("trained_on_synthetic", False)),
+            "trained_on_synthetic": is_synth_model,
+            "evaluation_scope": eval_scope,
+            "task_data_source": task_data_source,
             "test_mae_hours": artifact.get("best_mae_hours"),
             "baseline_mae_hours": artifact.get("baseline_mae_hours"),
             "mae_improvement_vs_baseline_pct": artifact.get("mae_improvement_vs_baseline_pct"),
-            "reliable_user_completed_tasks": reliable_user_completed,
+            "reliable_user_completed_tasks": real_user_completed,
+            "demo_completed_task_count": demo_completed,
         },
         "warnings": warnings,
     }

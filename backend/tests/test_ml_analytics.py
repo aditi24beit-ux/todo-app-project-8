@@ -68,6 +68,12 @@ class _FakeQuery:
     def order_by(self, *args):
         return self
 
+    def group_by(self, *args):
+        return self
+
+    def first(self):
+        return self._items[0] if self._items else None
+
     def all(self):
         return list(self._items)
 
@@ -474,6 +480,270 @@ class TestMLAnalyticsAPIIsolation(unittest.TestCase):
         )
         self.assertEqual(res["status"], "insufficient_variance")
         WorkloadPatternsResponse.model_validate(res)
+
+    def test_per_user_workload_isolation_and_pending_tasks(self):
+        t0 = datetime(2026, 11, 1, 9, 0)
+        mixed_tasks = normalize_tasks(
+            [
+                # User 1 has 4 pending tasks created before User 2's target task
+                *[
+                    {
+                        "id": i + 1,
+                        "user_id": 1,
+                        "title": f"User 1 pending {i}",
+                        "status": "pending",
+                        "priority": "medium",
+                        "created_at": t0 + timedelta(hours=i),
+                    }
+                    for i in range(4)
+                ],
+                # User 2 has 1 pending task created before User 2's target task
+                {
+                    "id": 100,
+                    "user_id": 2,
+                    "title": "User 2 earlier pending",
+                    "status": "pending",
+                    "priority": "low",
+                    "created_at": t0 + timedelta(hours=1),
+                },
+                # Target task for User 2
+                {
+                    "id": 101,
+                    "user_id": 2,
+                    "title": "User 2 target task",
+                    "status": "pending",
+                    "priority": "high",
+                    "created_at": t0 + timedelta(hours=10),
+                },
+            ]
+        )
+        target_task = [t for t in mixed_tasks if t.id == 101][0]
+        feats = extract_task_creation_features(target_task, mixed_tasks)
+        self.assertEqual(feats["open_workload_at_creation"], 1.0)
+        self.assertNotIn("user_id", feats)
+
+    def test_real_data_training_metadata_and_separate_artifact(self):
+        real_like_tasks = generate_synthetic_benchmark_tasks(n_tasks=40, seed=99)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            real_path = Path(tmpdir) / "completion_estimator_real.joblib"
+            res = train_and_evaluate_completion_model(
+                real_like_tasks, model_path=real_path, trained_on_synthetic=False
+            )
+            self.assertEqual(res["status"], "trained")
+            self.assertFalse(res["trained_on_synthetic"])
+            est = estimate_completion_time(
+                task_input={"title": "Verify real artifact", "priority": "medium"},
+                user_raw_tasks=real_like_tasks[:5],
+                model_path=real_path,
+            )
+            self.assertEqual(est["status"], "ok")
+            self.assertFalse(est["model_info"]["trained_on_synthetic"])
+
+
+class TestTaskCompletionTrackingAndEvents(unittest.TestCase):
+    def test_completion_transitions_preservation_and_events(self):
+        from app.models.task_event import TaskEvent
+        from app.routes.tasks import create_task, update_task
+        from app.schemas.task import TaskCreate, TaskUpdate
+
+        stored_tasks = []
+        stored_events = []
+        stored_history = []
+
+        class _TrackingSession:
+            def __init__(self):
+                self._next_id = 1
+
+            def query(self, *models):
+                if len(models) == 1 and models[0] is Task:
+                    return _FakeQuery(stored_tasks)
+                return _FakeQuery([])
+
+            def add(self, obj):
+                if isinstance(obj, Task):
+                    if obj.id is None:
+                        obj.id = self._next_id
+                        self._next_id += 1
+                    if obj.status is None:
+                        obj.status = "pending"
+                    if obj.created_at is None:
+                        obj.created_at = datetime(2026, 12, 1, 9, 0)
+                    stored_tasks.append(obj)
+                elif isinstance(obj, TaskEvent):
+                    stored_events.append(obj)
+                elif TaskHistory is not None and isinstance(obj, TaskHistory):
+                    stored_history.append(obj)
+
+            def add_all(self, objs):
+                for o in objs:
+                    self.add(o)
+
+            def flush(self):
+                pass
+
+            def commit(self):
+                for t in stored_tasks:
+                    # Simulate SQLAlchemy resolving func.now() on commit
+                    if t.completed_at is not None and not isinstance(t.completed_at, datetime):
+                        t.completed_at = datetime(2026, 12, 1, 14, 0)
+
+            def refresh(self, obj):
+                pass
+
+            def rollback(self):
+                pass
+
+        db = _TrackingSession()
+        user = User(id=7, name="Tester", email="t@example.com", password_hash="x", role="user", is_active=True)
+
+        created = create_task(
+            task_data=TaskCreate(title="Track lifecycle", priority="high"),
+            db=db,
+            current_user=user,
+        )
+        self.assertEqual(created.status, "pending")
+        self.assertIsNone(created.completed_at)
+        self.assertEqual(stored_events[-1].event_type, "created")
+        self.assertEqual(stored_events[-1].user_id, 7)
+
+        # 1. pending -> pending: stays None, no new status event
+        evt_count_before = len(stored_events)
+        update_task(created.id, TaskUpdate(status="pending"), db=db, current_user=user)
+        self.assertIsNone(created.completed_at)
+        self.assertEqual(len(stored_events), evt_count_before)
+
+        # 2. pending -> completed: sets completed_at and records 'completed' event
+        update_task(created.id, TaskUpdate(status="completed"), db=db, current_user=user)
+        first_completed_at = created.completed_at
+        self.assertIsInstance(first_completed_at, datetime)
+        self.assertEqual(stored_events[-1].event_type, "completed")
+        self.assertEqual(stored_events[-1].old_value, "pending")
+        self.assertEqual(stored_events[-1].new_value, "completed")
+
+        # 3. Unrelated update while completed: preserves completed_at
+        update_task(created.id, TaskUpdate(title="Track lifecycle updated"), db=db, current_user=user)
+        self.assertEqual(created.completed_at, first_completed_at)
+
+        # 4. completed -> completed: preserves completed_at, no duplicate event
+        evt_count_before = len(stored_events)
+        update_task(created.id, TaskUpdate(status="completed"), db=db, current_user=user)
+        self.assertEqual(created.completed_at, first_completed_at)
+        self.assertEqual(len(stored_events), evt_count_before)
+
+        # 5. completed -> pending: clears completed_at and records 'reopened' event
+        update_task(created.id, TaskUpdate(status="pending"), db=db, current_user=user)
+        self.assertIsNone(created.completed_at)
+        self.assertEqual(stored_events[-1].event_type, "reopened")
+        self.assertEqual(stored_events[-1].old_value, "completed")
+        self.assertEqual(stored_events[-1].new_value, "pending")
+
+
+class TestDemoDataSeeder(unittest.TestCase):
+    def test_demo_generation_reproducibility_and_ml_compatibility(self):
+        from app.ml.seed_demo_data import DEMO_TASK_PREFIX, generate_demo_tasks
+
+        anchor = date(2026, 12, 3)
+        run1 = generate_demo_tasks(anchor_date=anchor, seed=42)
+        run2 = generate_demo_tasks(anchor_date=anchor, seed=42)
+
+        self.assertEqual(run1, run2)
+        self.assertGreaterEqual(len(run1), 60)
+
+        for item in run1:
+            self.assertTrue(item["title"].startswith(DEMO_TASK_PREFIX))
+            if item["status"] == "completed":
+                self.assertIsNotNone(item["completed_at"])
+                self.assertGreaterEqual(item["completed_at"], item["created_at"])
+            else:
+                self.assertIsNone(item["completed_at"])
+
+        insights = analyze_productivity_insights(run1, [], reference_date=anchor)
+        self.assertEqual(insights["status"], "ok")
+        self.assertTrue(insights["completion_timestamps_available"])
+        self.assertGreater(insights["metrics"]["overdue_tasks"], 0)
+        self.assertGreaterEqual(len(insights["anomalies"]), 1)
+
+        patterns = analyze_workload_patterns(run1, [], reference_date=anchor)
+        self.assertEqual(patterns["status"], "ok")
+        self.assertGreaterEqual(patterns["optimal_k"], 2)
+        self.assertIsNotNone(patterns["silhouette_score"])
+
+    def test_seeder_refuses_personal_account_with_non_demo_tasks(self):
+        from app.ml.seed_demo_data import _get_or_create_demo_user
+
+        class _GuardQuery:
+            def __init__(self, model):
+                self._model = model
+
+            def filter(self, *args):
+                return self
+
+            def first(self):
+                if self._model is User:
+                    return User(
+                        id=99,
+                        name="Personal",
+                        email="personal@example.com",
+                        password_hash="x",
+                        role="user",
+                        is_active=True,
+                    )
+                return None
+
+            def count(self):
+                return 3
+
+        class _GuardSession:
+            def query(self, model):
+                return _GuardQuery(model)
+
+        with self.assertRaises(RuntimeError):
+            _get_or_create_demo_user(
+                _GuardSession(),
+                email="personal@example.com",
+                name="Personal",
+                password="secret",
+            )
+
+    def test_seeder_blocks_production_and_remote_db(self):
+        import os
+        from unittest.mock import patch
+        from app.ml.seed_demo_data import _assert_safe_dev_environment
+
+        with patch.dict(os.environ, {"APP_ENV": "production"}, clear=False):
+            with self.assertRaises(RuntimeError):
+                _assert_safe_dev_environment()
+
+        with patch.dict(
+            os.environ,
+            {"APP_ENV": "development", "DATABASE_URL": "postgresql://u:p@prod.example.com:5432/db"},
+            clear=False,
+        ):
+            with self.assertRaises(RuntimeError):
+                _assert_safe_dev_environment()
+
+    def test_completion_estimator_marks_demo_tasks_as_synthetic_demo(self):
+        from app.ml.seed_demo_data import generate_demo_tasks
+
+        demo_tasks = generate_demo_tasks(anchor_date=date(2026, 12, 3), seed=42)
+        synth_train = generate_synthetic_benchmark_tasks(n_tasks=40, seed=11)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            synth_path = Path(tmpdir) / "completion_estimator_synthetic.joblib"
+            train_and_evaluate_completion_model(
+                synth_train, model_path=synth_path, trained_on_synthetic=True
+            )
+            est = estimate_completion_time(
+                task_input={"title": "Demo prediction", "priority": "high"},
+                user_raw_tasks=demo_tasks,
+                model_path=synth_path,
+            )
+            self.assertEqual(est["status"], "ok")
+            self.assertTrue(est["model_info"]["trained_on_synthetic"])
+            self.assertEqual(est["model_info"]["evaluation_scope"], "synthetic_benchmark")
+            self.assertEqual(est["model_info"]["task_data_source"], "synthetic_demo")
+            self.assertEqual(est["model_info"]["reliable_user_completed_tasks"], 0)
+            self.assertGreater(est["model_info"]["demo_completed_task_count"], 0)
+            CompletionEstimateResponse.model_validate(est)
 
 
 if __name__ == "__main__":
