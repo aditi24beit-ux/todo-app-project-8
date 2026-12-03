@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Task, TaskUpdateData, TaskStatus, TaskPriority } from '../../types';
+import { formatTaskDescription, formatTaskTitle } from '../../utils/taskFormatters';
 import './EditTaskModal.css';
 
 interface EditTaskModalProps {
@@ -9,9 +10,12 @@ interface EditTaskModalProps {
 }
 
 export default function EditTaskModal({ task, onClose, onSave }: EditTaskModalProps) {
+  const titlePrefixMatch = task.title.match(/^\[ML-DEMO\]\s*/);
+  const descSuffixMatch = task.description?.match(/\s*\[ml-demo-seed\]$/);
+
   const [formData, setFormData] = useState<TaskUpdateData>({
-    title: task.title,
-    description: task.description || '',
+    title: formatTaskTitle(task.title),
+    description: formatTaskDescription(task.description),
     status: task.status,
     priority: task.priority,
     due_date: task.due_date || '',
@@ -35,9 +39,22 @@ export default function EditTaskModal({ task, onClose, onSave }: EditTaskModalPr
     setIsSubmitting(true);
     setError(null);
     try {
+      const trimmedTitle = formData.title.trim();
+      const finalTitle =
+        titlePrefixMatch && !/^\[ML-DEMO\]/i.test(trimmedTitle)
+          ? `${titlePrefixMatch[0]}${trimmedTitle}`
+          : trimmedTitle;
+
+      const trimmedDesc = formData.description?.trim() || '';
+      const finalDesc = trimmedDesc
+        ? descSuffixMatch && !/\[ml-demo-seed\]$/i.test(trimmedDesc)
+          ? `${trimmedDesc}${descSuffixMatch[0]}`
+          : trimmedDesc
+        : null;
+
       await onSave(task.id, {
-        title: formData.title.trim(),
-        description: formData.description?.trim() || null,
+        title: finalTitle,
+        description: finalDesc,
         status: formData.status as TaskStatus,
         priority: formData.priority as TaskPriority,
         due_date: formData.due_date || null,

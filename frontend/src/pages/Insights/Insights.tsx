@@ -49,50 +49,58 @@ function Insights() {
           padding: 30px;
           max-width: 1200px;
           margin: auto;
-          color: #1e293b;
-          font-family: Arial, sans-serif;
+          color: #24164a;
+          font-family: 'Inter', system-ui, -apple-system, sans-serif;
         }
 
         .ai-hero {
-          background: linear-gradient(120deg, #172554, #4338ca);
-          color: white;
+          background: linear-gradient(135deg, #24164a 0%, #4c1d95 100%);
+          color: #ffffff;
           padding: 30px;
-          border-radius: 18px;
+          border-radius: 14px;
           display: flex;
           justify-content: space-between;
           align-items: center;
           gap: 20px;
           flex-wrap: wrap;
-          margin-bottom: 30px;
+          margin-bottom: 24px;
+          box-shadow: 0 4px 16px rgba(36, 22, 74, 0.12);
         }
 
         .ai-hero h1 {
-          font-size: 28px;
+          font-size: 26px;
           margin: 8px 0;
+          color: #ffffff;
         }
 
         .ai-hero p {
-          color: #dbeafe;
+          color: #e9ddff;
           margin: 0;
           line-height: 1.6;
         }
 
         .ai-kicker {
           font-size: 12px;
-          font-weight: bold;
+          font-weight: 700;
           letter-spacing: 2px;
-          color: #c7d2fe;
+          color: #ddd6fe;
         }
 
         .generate-btn {
-          background: white;
-          color: #3730a3;
+          background: #ffffff;
+          color: #4c1d95;
           border: none;
           border-radius: 9px;
-          padding: 13px 22px;
-          font-weight: bold;
+          padding: 12px 22px;
+          font-weight: 700;
           cursor: pointer;
           font-size: 14px;
+          transition: background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .generate-btn:hover:not(:disabled) {
+          background: #f3effb;
+          box-shadow: 0 4px 12px rgba(36, 22, 74, 0.18);
         }
 
         .generate-btn:disabled {
@@ -101,8 +109,9 @@ function Insights() {
         }
 
         .section-title {
-          font-size: 21px;
-          margin-bottom: 18px;
+          font-size: 20px;
+          color: #24164a;
+          margin-bottom: 16px;
         }
 
         .stat-grid {
@@ -113,31 +122,33 @@ function Insights() {
         }
 
         .stat-card {
-          background: white;
-          border: 1px solid #e2e8f0;
+          background: #ffffff;
+          border: 1px solid #ede8f5;
           border-radius: 14px;
           padding: 22px;
-          box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+          box-shadow: 0 2px 10px rgba(36, 22, 74, 0.04);
         }
 
         .stat-label {
-          color: #64748b;
+          color: #6b677c;
           font-size: 13px;
+          font-weight: 600;
           margin-bottom: 12px;
         }
 
         .stat-value {
           font-size: 30px;
-          font-weight: bold;
-          color: #1e293b;
+          font-weight: 700;
+          color: #24164a;
         }
 
         .progress-card {
-          background: white;
-          border: 1px solid #e2e8f0;
+          background: #ffffff;
+          border: 1px solid #ede8f5;
           border-radius: 14px;
           padding: 22px;
-          margin-bottom: 32px;
+          margin-bottom: 28px;
+          box-shadow: 0 2px 10px rgba(36, 22, 74, 0.04);
         }
 
         .progress-heading {
@@ -145,20 +156,21 @@ function Insights() {
           justify-content: space-between;
           gap: 10px;
           margin-bottom: 13px;
-          font-weight: bold;
+          font-weight: 700;
+          color: #24164a;
         }
 
         .progress-track {
           height: 11px;
           border-radius: 20px;
-          background: #e2e8f0;
+          background: #f3effb;
           overflow: hidden;
         }
 
         .progress-fill {
           height: 100%;
           border-radius: 20px;
-          background: linear-gradient(90deg, #4f46e5, #818cf8);
+          background: linear-gradient(90deg, #6d28d9, #a78bfa);
         }
 
         .model-grid {
@@ -168,45 +180,48 @@ function Insights() {
         }
 
         .model-card {
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 15px;
+          background: #ffffff;
+          border: 1px solid #ede8f5;
+          border-radius: 14px;
           padding: 23px;
-          box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+          box-shadow: 0 2px 10px rgba(36, 22, 74, 0.04);
           min-width: 0;
         }
 
         .model-card h3 {
           margin: 14px 0;
           font-size: 19px;
+          color: #24164a;
         }
 
         .model-chip {
           display: inline-block;
-          padding: 6px 10px;
-          border-radius: 20px;
+          padding: 6px 11px;
+          border-radius: 999px;
           font-size: 11px;
-          font-weight: bold;
+          font-weight: 700;
         }
 
         .gemini-chip {
-          color: #1d4ed8;
-          background: #dbeafe;
+          color: #5b21b6;
+          background: #ede9fe;
+          border: 1px solid #ddd6fe;
         }
 
         .groq-chip {
-          color: #6d28d9;
-          background: #ede9fe;
+          color: #4c1d95;
+          background: #f3effb;
+          border: 1px solid #e4dcf7;
         }
 
         .model-status {
           font-size: 12px;
-          color: #64748b;
+          color: #6b677c;
           margin-bottom: 14px;
         }
 
         .insight-content {
-          color: #475569;
+          color: #373052;
           font-size: 14px;
           line-height: 1.8;
           white-space: pre-wrap;
@@ -223,13 +238,19 @@ function Insights() {
         }
 
         .empty-state {
-          background: white;
-          border: 1px dashed #cbd5e1;
+          background: #ffffff;
+          border: 1px dashed #ddd6fe;
           padding: 35px;
           text-align: center;
           border-radius: 14px;
-          color: #64748b;
+          color: #6b677c;
           margin-top: 20px;
+          box-shadow: 0 2px 10px rgba(36, 22, 74, 0.04);
+        }
+
+        .empty-state h3 {
+          color: #24164a;
+          margin-top: 0;
         }
       `}</style>
 

@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import AppLayout from '../../components/Layout/AppLayout';
 import adminService from '../../services/adminService';
 import type { Task } from '../../types';
+import { formatTaskDescription, formatTaskTitle } from '../../utils/taskFormatters';
 import './AdminAllTasks.css';
 
 export default function AdminAllTasks() {
@@ -59,9 +60,9 @@ export default function AdminAllTasks() {
       const q = searchQuery.toLowerCase();
       result = result.filter(
         (t) =>
-          t.title.toLowerCase().includes(q) ||
+          formatTaskTitle(t.title).toLowerCase().includes(q) ||
           t.owner_name?.toLowerCase().includes(q) ||
-          t.description?.toLowerCase().includes(q)
+          formatTaskDescription(t.description).toLowerCase().includes(q)
       );
     }
 
@@ -178,9 +179,9 @@ export default function AdminAllTasks() {
                         {/* Task */}
                         <td>
                           <div className="admin-task-cell">
-                            <span className="admin-task-title">{t.title}</span>
-                            {t.description && (
-                              <span className="admin-task-desc-sub">{t.description}</span>
+                            <span className="admin-task-title">{formatTaskTitle(t.title)}</span>
+                            {formatTaskDescription(t.description) && (
+                              <span className="admin-task-desc-sub">{formatTaskDescription(t.description)}</span>
                             )}
                           </div>
                         </td>

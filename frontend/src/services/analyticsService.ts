@@ -1,5 +1,6 @@
 import api from './api';
 import type { AnalyticsTask, DailyActivity } from '../components/analytics';
+import { formatTaskTitle } from '../utils/taskFormatters';
 import type {
   AnalyticsSummary,
   AnalyticsTrends,
@@ -264,7 +265,7 @@ export function computeHeatmapFromTasks(
     const completedKey = toDateKey(task.completed_at ?? task.updated_at);
     if (!completedKey || completedKey < startDate || completedKey > effectiveEnd) return;
     const existing = titlesByDate.get(completedKey) ?? [];
-    existing.push(task.title);
+    existing.push(formatTaskTitle(task.title));
     titlesByDate.set(completedKey, existing);
   });
 
@@ -386,7 +387,7 @@ const analyticsService = {
         const completedKey = toDateKey(task.completed_at ?? task.updated_at);
         if (!completedKey) return;
         const existing = titlesByDate.get(completedKey) ?? [];
-        existing.push(task.title);
+        existing.push(formatTaskTitle(task.title));
         titlesByDate.set(completedKey, existing);
       });
 

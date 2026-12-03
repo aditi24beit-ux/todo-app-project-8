@@ -4,6 +4,7 @@ import { useTasks } from '../../context/TaskContext';
 import AppLayout from '../../components/Layout/AppLayout';
 import EditTaskModal from '../../components/EditTaskModal/EditTaskModal';
 import type { Task, TaskStatus, TaskUpdateData } from '../../types';
+import { formatTaskDescription, formatTaskTitle } from '../../utils/taskFormatters';
 import './TaskList.css';
 
 export default function TaskList() {
@@ -28,8 +29,8 @@ export default function TaskList() {
       const q = searchQuery.toLowerCase();
       result = result.filter(
         (t) =>
-          t.title.toLowerCase().includes(q) ||
-          t.description?.toLowerCase().includes(q)
+          formatTaskTitle(t.title).toLowerCase().includes(q) ||
+          formatTaskDescription(t.description).toLowerCase().includes(q)
       );
     }
 
@@ -230,12 +231,12 @@ export default function TaskList() {
                               {isDone ? '✓' : ''}
                             </button>
                             <div className="task-text-col">
-                              <span className="table-task-title">{t.title}</span>
-                              {t.description && (
+                              <span className="table-task-title">{formatTaskTitle(t.title)}</span>
+                              {formatTaskDescription(t.description) && (
                                 <span className="table-task-meta">
-                                  {t.description.length > 60
-                                    ? `${t.description.substring(0, 60)}...`
-                                    : t.description}
+                                  {formatTaskDescription(t.description).length > 60
+                                    ? `${formatTaskDescription(t.description).substring(0, 60)}...`
+                                    : formatTaskDescription(t.description)}
                                 </span>
                               )}
                             </div>

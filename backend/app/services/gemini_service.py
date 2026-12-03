@@ -18,7 +18,12 @@ client = genai.Client(
     http_options=types.HttpOptions(timeout=15000),
 )
 
-GEMINI_MODEL = "gemini-3.1-flash-lite"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
+)
 
 
 def generate_procrastination_insight(
@@ -106,13 +111,22 @@ Provide 2 to 3 possible_causes and 2 to 3 recommendations. Be supportive, practi
 """
 
     try:
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-            ),
-        )
+        response = None
+        last_error = None
+        for model_name in GEMINI_FALLBACK_MODELS:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                    ),
+                )
+                break
+            except Exception as exc:
+                last_error = exc
+        if response is None:
+            raise last_error if last_error is not None else RuntimeError("Gemini request failed.")
         raw_text = (response.text or "").strip()
         parsed = json.loads(raw_text)
 

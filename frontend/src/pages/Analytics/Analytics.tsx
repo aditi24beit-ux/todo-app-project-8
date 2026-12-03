@@ -12,6 +12,7 @@ import {
 } from '../../components/analytics';
 import { useTasks } from '../../context/TaskContext';
 import analyticsService from '../../services/analyticsService';
+import { formatTaskTitle } from '../../utils/taskFormatters';
 import type { Task } from '../../types';
 import type {
   AnalyticsSummary,
@@ -127,7 +128,7 @@ function formatShortMonthDay(dateKey: string): string {
 function toAnalyticsTasks(tasks: Task[]): AnalyticsTask[] {
   return tasks.map((task) => ({
     id: task.id,
-    title: task.title,
+    title: formatTaskTitle(task.title),
     status: task.status,
     priority: task.priority,
     due_date: task.due_date,
