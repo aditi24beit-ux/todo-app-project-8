@@ -67,3 +67,13 @@ websockets==16.1.1
 google-genai
 
 groq
+
+joblib==1.6.0
+
+numpy==2.5.5
+
+pandas==3.1.2
+
+scikit-learn==1.9.1
+
+scipy==1.18.1
