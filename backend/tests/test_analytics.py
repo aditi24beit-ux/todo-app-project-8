@@ -123,6 +123,29 @@ def test_summary_counts_and_overdue(make_user, add_task):
     assert body["completion_percentage"] == 50.0
 
 
+def test_summary_date_filter_uses_completed_at_for_completed_tasks(make_user, add_task):
+    uid = make_user()
+    # Created 10 days ago, but completed today -> should count in today's summary
+    add_task(uid, status="completed", created=at(-10), completed=at(0))
+    # Created today, completed 5 days ago -> should NOT count in today's completed
+    add_task(uid, status="completed", created=at(0), completed=at(-5))
+    # Legacy completed task (completed_at=None) -> excluded from date-filtered completed
+    add_task(uid, status="completed", created=at(0), completed=None)
+    # Pending task created today -> counted in pending
+    add_task(uid, status="pending", created=at(0), due=day(2))
+
+    res = client_for(uid).get(
+        "/analytics/summary",
+        params={"start_date": day(0).isoformat(), "end_date": day(0).isoformat()},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["completed"] == 1
+    assert body["pending"] == 1
+    assert body["total"] == 2
+    assert body["completion_percentage"] == 50.0
+
+
 def test_pending_task_without_due_date_is_not_overdue(make_user, add_task):
     uid = make_user()
     add_task(uid, status="pending", due=None)
@@ -186,12 +209,14 @@ def test_workload_overdue_and_upcoming(make_user, add_task):
     add_task(uid, status="completed", due=day(-4), completed=at(-5))  # done: not overdue
     add_task(uid, status="pending", due=day(2))
     add_task(uid, status="pending", due=day(2))
+    add_task(uid, status="pending", created=at(-20))                  # 15+ days bucket
 
     body = client_for(uid).get("/analytics/workload").json()
     assert body["overdue"] == 1
     upcoming = {item["date"]: item["count"] for item in body["upcoming_by_date"]}
     assert upcoming.get(day(2).isoformat()) == 2
-    assert set(body["backlog_aging"].keys()) == {"0-2 days", "3-7 days", "8-14 days", "14+ days"}
+    assert set(body["backlog_aging"].keys()) == {"0-2 days", "3-7 days", "8-14 days", "15+ days"}
+    assert body["backlog_aging"]["15+ days"] == 1
 
 
 # ------------------------------------------------------ deadline performance
@@ -199,6 +224,7 @@ def test_deadline_performance_on_time_late_overdue(make_user, add_task):
     uid = make_user()
     add_task(uid, status="completed", due=day(-5), completed=at(-6))  # on time
     add_task(uid, status="completed", due=day(-5), completed=at(-1))  # late
+    add_task(uid, status="completed", due=day(-5), completed=None)    # legacy: excluded
     add_task(uid, status="pending", due=day(-2))                      # overdue
 
     res = client_for(uid).get("/analytics/deadline-performance")
@@ -214,6 +240,7 @@ def test_trends_daily_created_for_today(make_user, add_task):
     uid = make_user()
     add_task(uid, created=at(0, 9))
     add_task(uid, created=at(0, 15))
+    add_task(uid, status="completed", created=at(-3), completed=None)  # legacy: excluded from completed
 
     res = client_for(uid).get(
         "/analytics/trends",
@@ -224,12 +251,14 @@ def test_trends_daily_created_for_today(make_user, add_task):
     assert len(body["daily"]) == 1
     assert body["daily"][0]["date"] == day(0).isoformat()
     assert body["daily"][0]["created"] == 2
+    assert body["daily"][0]["completed"] == 0
     assert "weekly" in body and "monthly" in body
 
 
-def test_heatmap_shape(make_user, add_task):
+def test_heatmap_shape_and_legacy_exclusion(make_user, add_task):
     uid = make_user()
     add_task(uid, status="completed", completed=at(0), created=at(-1))
+    add_task(uid, status="completed", completed=None, created=at(0))  # legacy: excluded
 
     res = client_for(uid).get(
         "/analytics/heatmap",
@@ -240,6 +269,8 @@ def test_heatmap_shape(make_user, add_task):
     assert isinstance(items, list)
     assert len(items) == 2
     assert all(set(item.keys()) == {"date", "count"} for item in items)
+    by_date = {item["date"]: item["count"] for item in items}
+    assert by_date[day(0).isoformat()] == 1
 
 
 # --------------------------------------------------------------- bad ranges
@@ -269,10 +300,15 @@ def test_start_after_end_error_message(make_user):
     assert "start_date must be on or before end_date" in res.json()["detail"]
 
 
-def test_range_longer_than_366_days_is_rejected(make_user):
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"start_date": day(-400).isoformat(), "end_date": day(0).isoformat()},
+        {"start_date": day(-400).isoformat()},
+        {"end_date": day(400).isoformat()},
+    ],
+)
+def test_range_longer_than_366_days_is_rejected(make_user, params):
     uid = make_user()
-    res = client_for(uid).get(
-        "/analytics/trends",
-        params={"start_date": day(-400).isoformat(), "end_date": day(0).isoformat()},
-    )
-    assert res.status_code in (400, 422)
+    res = client_for(uid).get("/analytics/trends", params=params)
+    assert res.status_code == 400

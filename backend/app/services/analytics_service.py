@@ -25,8 +25,8 @@ def _is_done(t):
 
 
 def _done_date(t):
-    # Uses completed_at when available, falls back to updated_at for older tasks
-    return _d(getattr(t, "completed_at", None) or getattr(t, "updated_at", None))
+    # Use completed_at only; legacy tasks with completed_at=None return None
+    return _d(getattr(t, "completed_at", None))
 
 
 def _created(t):
@@ -37,16 +37,34 @@ def _tasks(db: Session, user_id: int):
     return db.query(Task).filter(Task.user_id == user_id).all()
 
 
+def _in_range(d, start, end):
+    if d is None:
+        return False
+    if start and d < start:
+        return False
+    if end and d > end:
+        return False
+    return True
+
+
 def _check_range(start, end):
     if start and end and start > end:
-        raise HTTPException(status_code=400,
-                            detail="start_date must be on or before end_date")
-    if start and end and (end - start).days > MAX_RANGE_DAYS:
-        raise HTTPException(status_code=400,
-                            detail=f"Date range cannot exceed {MAX_RANGE_DAYS} days")
+        raise HTTPException(
+            status_code=400,
+            detail="start_date must be on or before end_date",
+        )
+    if start or end:
+        effective_start = start or date.today()
+        effective_end = end or date.today()
+        if abs((effective_end - effective_start).days) > MAX_RANGE_DAYS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Date range cannot exceed {MAX_RANGE_DAYS} days",
+            )
 
 
 def _range(start, end, default_days):
+    _check_range(start, end)
     end = end or date.today()
     start = start or (end - timedelta(days=default_days - 1))
     _check_range(start, end)
@@ -56,26 +74,41 @@ def _range(start, end, default_days):
 def get_summary(db, user_id, start=None, end=None):
     _check_range(start, end)
     tasks = _tasks(db, user_id)
-    if start or end:
-        tasks = [t for t in tasks
-                 if _created(t)
-                 and (not start or _created(t) >= start)
-                 and (not end or _created(t) <= end)]
     today = date.today()
-    completed = [t for t in tasks if _is_done(t)]
-    pending = [t for t in tasks if not _is_done(t)]
+
+    if start or end:
+        completed = [
+            t for t in tasks
+            if _is_done(t) and _in_range(_done_date(t), start, end)
+        ]
+        pending = [
+            t for t in tasks
+            if not _is_done(t) and _in_range(_created(t), start, end)
+        ]
+    else:
+        completed = [t for t in tasks if _is_done(t)]
+        pending = [t for t in tasks if not _is_done(t)]
+
     overdue = [t for t in pending if _d(t.due_date) and _d(t.due_date) < today]
-    total = len(tasks)
+    total = len(completed) + len(pending)
     pct = round(len(completed) / total * 100, 1) if total else 0.0
-    return {"total": total, "completed": len(completed), "pending": len(pending),
-            "overdue": len(overdue), "completion_percentage": pct}
+    return {
+        "total": total,
+        "completed": len(completed),
+        "pending": len(pending),
+        "overdue": len(overdue),
+        "completion_percentage": pct,
+    }
 
 
 def get_trends(db, user_id, start=None, end=None):
     start, end = _range(start, end, 30)
     tasks = _tasks(db, user_id)
-    done = Counter(_done_date(t) for t in tasks if _is_done(t))
-    made = Counter(_created(t) for t in tasks)
+    done = Counter(
+        _done_date(t) for t in tasks
+        if _is_done(t) and _done_date(t) is not None
+    )
+    made = Counter(_created(t) for t in tasks if _created(t) is not None)
 
     daily, weekly, monthly = [], {}, {}
     day = start
@@ -97,7 +130,10 @@ def get_trends(db, user_id, start=None, end=None):
 
 def get_heatmap(db, user_id, start=None, end=None):
     start, end = _range(start, end, 90)
-    done = Counter(_done_date(t) for t in _tasks(db, user_id) if _is_done(t))
+    done = Counter(
+        _done_date(t) for t in _tasks(db, user_id)
+        if _is_done(t) and _done_date(t) is not None
+    )
     out, day = [], start
     while day <= end:
         out.append({"date": day.isoformat(), "count": done.get(day, 0)})
@@ -110,17 +146,23 @@ def get_workload(db, user_id):
     pending = [t for t in _tasks(db, user_id) if not _is_done(t)]
     overdue = sum(1 for t in pending if _d(t.due_date) and _d(t.due_date) < today)
 
-    upcoming = Counter(_d(t.due_date) for t in pending
-                       if _d(t.due_date) and _d(t.due_date) >= today)
+    upcoming = Counter(
+        _d(t.due_date) for t in pending
+        if _d(t.due_date) and _d(t.due_date) >= today
+    )
     upcoming_list = [{"date": d.isoformat(), "count": c} for d, c in sorted(upcoming.items())]
 
-    aging = {"0-2 days": 0, "3-7 days": 0, "8-14 days": 0, "14+ days": 0}
+    aging = {"0-2 days": 0, "3-7 days": 0, "8-14 days": 0, "15+ days": 0}
     for t in pending:
         if not _created(t):
             continue
         age = (today - _created(t)).days
-        key = ("0-2 days" if age <= 2 else "3-7 days" if age <= 7
-               else "8-14 days" if age <= 14 else "14+ days")
+        key = (
+            "0-2 days" if age <= 2
+            else "3-7 days" if age <= 7
+            else "8-14 days" if age <= 14
+            else "15+ days"
+        )
         aging[key] += 1
     return {"overdue": overdue, "upcoming_by_date": upcoming_list, "backlog_aging": aging}
 
@@ -146,7 +188,7 @@ def get_deadline_performance(db: Session, user_id, start_date=None, end_date=Non
         if _is_done(t):
             done = _done_date(t)
             if done is None:
-                continue
+                continue  # exclude legacy completed tasks without completed_at
             if done <= due:
                 on_time += 1
             else:
