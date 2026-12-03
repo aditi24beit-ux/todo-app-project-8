@@ -1,13 +1,16 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.task import Task
 
+MAX_RANGE_DAYS = 366
+
 
 def _s(v):
-    # text ya enum dono ko lowercase string bana deta hai
+    # Normalise text or enum values to a lowercase string
     return str(getattr(v, "value", v) or "").lower()
 
 
@@ -22,7 +25,7 @@ def _is_done(t):
 
 
 def _done_date(t):
-    # Aditi ka completed_at aane tak updated_at se kaam chalega
+    # Uses completed_at when available, falls back to updated_at for older tasks
     return _d(getattr(t, "completed_at", None) or getattr(t, "updated_at", None))
 
 
@@ -34,13 +37,24 @@ def _tasks(db: Session, user_id: int):
     return db.query(Task).filter(Task.user_id == user_id).all()
 
 
+def _check_range(start, end):
+    if start and end and start > end:
+        raise HTTPException(status_code=400,
+                            detail="start_date must be on or before end_date")
+    if start and end and (end - start).days > MAX_RANGE_DAYS:
+        raise HTTPException(status_code=400,
+                            detail=f"Date range cannot exceed {MAX_RANGE_DAYS} days")
+
+
 def _range(start, end, default_days):
     end = end or date.today()
     start = start or (end - timedelta(days=default_days - 1))
+    _check_range(start, end)
     return start, end
 
 
 def get_summary(db, user_id, start=None, end=None):
+    _check_range(start, end)
     tasks = _tasks(db, user_id)
     if start or end:
         tasks = [t for t in tasks
@@ -117,16 +131,20 @@ def get_priority_breakdown(db, user_id):
 
 
 def get_deadline_performance(db: Session, user_id, start_date=None, end_date=None):
-    tasks = db.query(Task).filter(Task.user_id == user_id).all()
+    _check_range(start_date, end_date)
     today = date.today()
     on_time = late = overdue = 0
 
-    for t in tasks:
+    for t in _tasks(db, user_id):
         due = _d(t.due_date)
         if due is None:
-            continue  # due date nahi hai to count nahi karna
+            continue  # tasks without a due date are not counted
+        if start_date and due < start_date:
+            continue
+        if end_date and due > end_date:
+            continue
         if _is_done(t):
-            done = _d(_done_date(t))
+            done = _done_date(t)
             if done is None:
                 continue
             if done <= due:
