@@ -8,7 +8,7 @@ from sqlalchemy import inspect, text
 
 from app.database.connection import Base, engine
 from app.models import User, Task, TaskEvent, TaskHistory
-from app.routes import auth, tasks, admin, insights, procrastination, ml_analytics
+from app.routes import auth, tasks, admin, insights, procrastination, analytics, ml_analytics
 
 
 @asynccontextmanager
@@ -50,6 +50,7 @@ app.include_router(tasks.router)
 app.include_router(admin.router)
 app.include_router(insights.router)
 app.include_router(procrastination.router)
+app.include_router(analytics.router)
 app.include_router(ml_analytics.router)
 
 

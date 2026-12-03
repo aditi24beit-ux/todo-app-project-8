@@ -10,9 +10,78 @@ import type {
   WorkloadPatternsResponse,
 } from '../types/analytics';
 
-export const USE_MOCK_DATA = true;
+export const USE_MOCK_DATA = false;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface BackendSummaryOut {
+  total: number;
+  completed: number;
+  pending: number;
+  overdue: number;
+  completion_percentage: number;
+}
+
+interface BackendDayCount {
+  date: string;
+  completed: number;
+  created: number;
+}
+
+interface BackendCountItem {
+  label: string;
+  completed: number;
+  created: number;
+}
+
+interface BackendTrendsOut {
+  daily: BackendDayCount[];
+  weekly: BackendCountItem[];
+  monthly: BackendCountItem[];
+}
+
+interface BackendHeatmapItem {
+  date: string;
+  count: number;
+}
+
+interface BackendMLInsightItem {
+  category?: string;
+  severity?: string;
+  message: string;
+}
+
+interface BackendMLInsightsResponse {
+  status: 'ok' | 'insufficient_data';
+  message: string;
+  insights: Array<BackendMLInsightItem | string>;
+}
+
+interface BackendCompletionEstimateResponse {
+  status: 'ok' | 'insufficient_data' | 'model_unavailable' | 'invalid_input';
+  message: string;
+  estimated_hours?: number | null;
+  estimated_days?: number | null;
+  model_info?: {
+    model_name?: string;
+  } | null;
+}
+
+interface BackendWorkloadCluster {
+  cluster_id: number;
+  label: string;
+  description: string;
+  week_count: number;
+  weeks: string[];
+  centroid: Record<string, number>;
+}
+
+interface BackendWorkloadPatternsResponse {
+  status: 'ok' | 'insufficient_data' | 'insufficient_variance';
+  message: string;
+  weeks_analyzed: number;
+  clusters: BackendWorkloadCluster[];
+}
 
 function toDateKey(value?: string | null): string | null {
   if (!value) return null;
@@ -49,6 +118,16 @@ function calcPercentDelta(current: number, previous: number): number {
     return current === 0 ? 0 : 100;
   }
   return Math.round(((current - previous) / previous) * 100);
+}
+
+function formatShortDateLabel(dateKey: string): string {
+  const parsed = new Date(`${dateKey}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return dateKey;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(parsed);
 }
 
 function computePeriodCounts(
@@ -138,15 +217,8 @@ export function computeTrendsFromTasks(
 
   for (let i = 0; i < totalDays; i++) {
     const dateKey = addDaysToKey(startDate, i);
-    const parsed = new Date(`${dateKey}T00:00:00Z`);
-    const label = new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).format(parsed);
-
     daily.push({
-      label,
+      label: formatShortDateLabel(dateKey),
       date: dateKey,
       created: createdByDate.get(dateKey) ?? 0,
       completed: completedByDate.get(dateKey) ?? 0,
@@ -205,11 +277,38 @@ const analyticsService = {
       return computeSummaryFromTasks(fallbackTasks, startDate, endDate);
     }
 
+    const periodLength = Math.max(1, diffDaysInclusive(startDate, endDate));
+    const prevEnd = addDaysToKey(startDate, -1);
+    const prevStart = addDaysToKey(prevEnd, -(periodLength - 1));
+
     try {
-      const response = await api.get<AnalyticsSummary>('/analytics/summary', {
-        params: { start_date: startDate, end_date: endDate },
-      });
-      return response.data;
+      const [currRes, prevRes] = await Promise.all([
+        api.get<BackendSummaryOut>('/analytics/summary', {
+          params: { start_date: startDate, end_date: endDate },
+        }),
+        api.get<BackendSummaryOut>('/analytics/summary', {
+          params: { start_date: prevStart, end_date: prevEnd },
+        }),
+      ]);
+
+      const curr = currRes.data;
+      const prev = prevRes.data;
+
+      return {
+        total_tasks: curr.total,
+        completed_tasks: curr.completed,
+        pending_tasks: curr.pending,
+        overdue_tasks: curr.overdue,
+        completion_rate: curr.completion_percentage,
+        comparison: {
+          total_delta: calcPercentDelta(curr.total, prev.total),
+          completed_delta: calcPercentDelta(curr.completed, prev.completed),
+          pending_delta: calcPercentDelta(curr.pending, prev.pending),
+          overdue_delta: calcPercentDelta(curr.overdue, prev.overdue),
+          completion_rate_delta:
+            Math.round((curr.completion_percentage - prev.completion_percentage) * 10) / 10,
+        },
+      };
     } catch {
       return computeSummaryFromTasks(fallbackTasks, startDate, endDate);
     }
@@ -224,11 +323,28 @@ const analyticsService = {
       return computeTrendsFromTasks(fallbackTasks, startDate, endDate);
     }
 
+    const todayKey = getLocalTodayKey();
+    const effectiveEnd = endDate > todayKey ? todayKey : endDate;
+
     try {
-      const response = await api.get<AnalyticsTrends>('/analytics/trends', {
-        params: { start_date: startDate, end_date: endDate },
+      const response = await api.get<BackendTrendsOut>('/analytics/trends', {
+        params: { start_date: startDate, end_date: effectiveEnd },
       });
-      return response.data;
+
+      return {
+        daily: response.data.daily.map((d) => ({
+          label: formatShortDateLabel(d.date),
+          date: d.date,
+          created: d.created,
+          completed: d.completed,
+        })),
+        weekly: response.data.weekly.map((w) => ({
+          label: w.label,
+          date: w.label,
+          created: w.created,
+          completed: w.completed,
+        })),
+      };
     } catch {
       return computeTrendsFromTasks(fallbackTasks, startDate, endDate);
     }
@@ -244,10 +360,25 @@ const analyticsService = {
     }
 
     try {
-      const response = await api.get<DailyActivity[]>('/analytics/heatmap', {
+      const response = await api.get<BackendHeatmapItem[]>('/analytics/heatmap', {
         params: { start_date: startDate, end_date: endDate },
       });
-      return response.data;
+
+      const titlesByDate = new Map<string, string[]>();
+      fallbackTasks.forEach((task) => {
+        if (task.status !== 'completed') return;
+        const completedKey = toDateKey(task.completed_at ?? task.updated_at);
+        if (!completedKey) return;
+        const existing = titlesByDate.get(completedKey) ?? [];
+        existing.push(task.title);
+        titlesByDate.set(completedKey, existing);
+      });
+
+      return response.data.map((item) => ({
+        date: item.date,
+        completedTasks: item.count,
+        taskTitles: titlesByDate.get(item.date) ?? [],
+      }));
     } catch {
       return computeHeatmapFromTasks(fallbackTasks, startDate, endDate);
     }
@@ -266,8 +397,16 @@ const analyticsService = {
     }
 
     try {
-      const response = await api.get<MLInsightsResponse>('/analytics/ml/insights');
-      return response.data;
+      const response = await api.get<BackendMLInsightsResponse>('/analytics/ml/insights');
+      const data = response.data;
+      const mappedInsights = (data.insights ?? []).map((item) =>
+        typeof item === 'string' ? item : item.message
+      );
+      return {
+        insights: mappedInsights,
+        insufficient_data: data.status === 'insufficient_data',
+        message: data.message,
+      };
     } catch {
       return {
         insights: [],
@@ -292,11 +431,17 @@ const analyticsService = {
     }
 
     try {
-      const response = await api.post<CompletionEstimateResponse>(
+      const response = await api.post<BackendCompletionEstimateResponse>(
         '/analytics/ml/completion-estimate',
         payload
       );
-      return response.data;
+      const data = response.data;
+      return {
+        estimated_days: data.estimated_days ?? 0,
+        confidence: data.model_info?.model_name ?? undefined,
+        insufficient_data: data.status !== 'ok',
+        message: data.message,
+      };
     } catch {
       return {
         estimated_days: 0,
@@ -322,10 +467,31 @@ const analyticsService = {
     }
 
     try {
-      const response = await api.get<WorkloadPatternsResponse>(
+      const response = await api.get<BackendWorkloadPatternsResponse>(
         '/analytics/ml/workload-patterns'
       );
-      return response.data;
+      const data = response.data;
+      const primaryCluster = data.clusters?.[0];
+
+      if (data.status !== 'ok' || !primaryCluster) {
+        return {
+          pattern_name: '',
+          description: '',
+          insufficient_data: true,
+          message: data.message || 'Not enough workload history yet.',
+        };
+      }
+
+      return {
+        pattern_name: primaryCluster.label,
+        description: primaryCluster.description,
+        metrics: {
+          weeks_analyzed: data.weeks_analyzed,
+          cluster_weeks: primaryCluster.week_count,
+        },
+        insufficient_data: false,
+        message: data.message,
+      };
     } catch {
       return {
         pattern_name: '',
