@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import AppLayout from '../../components/Layout/AppLayout';
 import adminService from '../../services/adminService';
 import type { AdminStats, User, Task } from '../../types';
+import { formatTaskTitle } from '../../utils/taskFormatters';
 import './AdminDashboard.css';
 
 export default function AdminDashboard() {
@@ -177,7 +178,7 @@ export default function AdminDashboard() {
                       </div>
                       <div className="activity-text-content">
                         <p className="activity-sentence">
-                          <strong>{t.title}</strong>
+                          <strong>{formatTaskTitle(t.title)}</strong>
                         </p>
                         <span className="activity-time">
                           Status: {t.status === 'completed' ? '✓ Completed' : '⏳ Pending'} · Priority: {t.priority}

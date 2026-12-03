@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard/Dashboard';
 import AddTask from './pages/AddTask/AddTask';
 import TaskList from './pages/TaskList/TaskList';
 import Insights from './pages/Insights/Insights';
+import Analytics from './pages/Analytics/Analytics';
 import ProcrastinationAnalyzer from './pages/ProcrastinationAnalyzer/ProcrastinationAnalyzer';
 import AdminDashboard from './pages/Admin/AdminDashboard';
 import ManageUsers from './pages/Admin/ManageUsers';
@@ -39,6 +40,14 @@ function App() {
               element={
                 <ProtectedRoute>
                   <TaskList />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/analytics"
+              element={
+                <ProtectedRoute>
+                  <Analytics />
                 </ProtectedRoute>
               }
             />

@@ -18,12 +18,25 @@ from app.utils.ai_clients import gemini_client, groq_client
 router = APIRouter(prefix="/insights", tags=["AI Productivity Insights"])
 
 
+GEMINI_FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
+)
+
+
 def generate_gemini_insights(prompt):
-    response = gemini_client.models.generate_content(
-        model="gemini-3.1-flash-lite",
-        contents=prompt
-    )
-    return response.text or "Gemini returned an empty response."
+    last_error = None
+    for model_name in GEMINI_FALLBACK_MODELS:
+        try:
+            response = gemini_client.models.generate_content(
+                model=model_name,
+                contents=prompt
+            )
+            return response.text or "Gemini returned an empty response."
+        except Exception as exc:
+            last_error = exc
+    raise last_error
 
 
 def generate_groq_insights(prompt):

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTasks } from '../../context/TaskContext';
 import AppLayout from '../../components/Layout/AppLayout';
 import type { TaskStatus } from '../../types';
+import { formatTaskTitle } from '../../utils/taskFormatters';
 import './Dashboard.css';
 
 export default function Dashboard() {
@@ -150,7 +151,7 @@ export default function Dashboard() {
                           {isDone ? '✓' : ''}
                         </button>
                         <div className="task-title-meta">
-                          <span className="task-name">{t.title}</span>
+                          <span className="task-name">{formatTaskTitle(t.title)}</span>
                           <span className="task-subinfo">
                             <span className={`priority-mini-pill ${t.priority}`}>
                               {t.priority}
