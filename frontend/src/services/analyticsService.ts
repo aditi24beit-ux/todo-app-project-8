@@ -54,6 +54,14 @@ interface BackendMLInsightItem {
 interface BackendMLInsightsResponse {
   status: 'ok' | 'insufficient_data';
   message: string;
+  anomalies?: Array<{
+    date: string;
+    anomaly_score: number;
+    tasks_created: number;
+    tasks_completed: number | null;
+    postponements: number;
+    reason: string;
+  }>;
   insights: Array<BackendMLInsightItem | string>;
 }
 
@@ -62,6 +70,7 @@ interface BackendCompletionEstimateResponse {
   message: string;
   estimated_hours?: number | null;
   estimated_days?: number | null;
+  warnings?: string[];
   model_info?: {
     model_name?: string;
   } | null;
@@ -80,6 +89,7 @@ interface BackendWorkloadPatternsResponse {
   status: 'ok' | 'insufficient_data' | 'insufficient_variance';
   message: string;
   weeks_analyzed: number;
+  silhouette_score?: number | null;
   clusters: BackendWorkloadCluster[];
 }
 
@@ -344,6 +354,12 @@ const analyticsService = {
           created: w.created,
           completed: w.completed,
         })),
+        monthly: (response.data.monthly ?? []).map((m) => ({
+          label: m.label,
+          date: m.label,
+          created: m.created,
+          completed: m.completed,
+        })),
       };
     } catch {
       return computeTrendsFromTasks(fallbackTasks, startDate, endDate);
@@ -402,8 +418,19 @@ const analyticsService = {
       const mappedInsights = (data.insights ?? []).map((item) =>
         typeof item === 'string' ? item : item.message
       );
+      const insightDetails = (data.insights ?? []).map((item) =>
+        typeof item === 'string'
+          ? { category: 'general', severity: 'info', message: item }
+          : {
+              category: item.category ?? 'general',
+              severity: item.severity ?? 'info',
+              message: item.message,
+            }
+      );
       return {
         insights: mappedInsights,
+        anomalies: data.anomalies ?? [],
+        insightDetails,
         insufficient_data: data.status === 'insufficient_data',
         message: data.message,
       };
@@ -438,6 +465,8 @@ const analyticsService = {
       const data = response.data;
       return {
         estimated_days: data.estimated_days ?? 0,
+        estimated_hours: data.estimated_hours ?? null,
+        warnings: data.warnings ?? [],
         confidence: data.model_info?.model_name ?? undefined,
         insufficient_data: data.status !== 'ok',
         message: data.message,
@@ -489,6 +518,14 @@ const analyticsService = {
           weeks_analyzed: data.weeks_analyzed,
           cluster_weeks: primaryCluster.week_count,
         },
+        clusters: data.clusters.map((c) => ({
+          cluster_id: c.cluster_id,
+          label: c.label,
+          description: c.description,
+          week_count: c.week_count,
+          weeks: c.weeks,
+        })),
+        silhouette_score: data.silhouette_score ?? null,
         insufficient_data: false,
         message: data.message,
       };

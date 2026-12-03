@@ -155,7 +155,7 @@ export default function Analytics() {
     endDate: initialRange.endDate,
   });
 
-  const [trendMode, setTrendMode] = useState<'daily' | 'weekly'>('daily');
+  const [trendMode, setTrendMode] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [trends, setTrends] = useState<AnalyticsTrends | null>(null);
   const [heatmap, setHeatmap] = useState<DailyActivity[]>([]);
@@ -263,10 +263,21 @@ export default function Analytics() {
     []
   );
 
+  const dateRangeWarning = useMemo(() => {
+    if (!dateFilter.startDate || !dateFilter.endDate) return null;
+    if (dateFilter.startDate > dateFilter.endDate) {
+      return 'Start date must be on or before end date.';
+    }
+    if (diffDaysBetweenKeys(dateFilter.startDate, dateFilter.endDate) > 366) {
+      return 'Date range cannot exceed 366 days. Please select a shorter range.';
+    }
+    return null;
+  }, [dateFilter.startDate, dateFilter.endDate]);
+
   useEffect(() => {
-    if (tasksLoading) return;
+    if (tasksLoading || dateRangeWarning) return;
     loadAnalytics(dateFilter.startDate, dateFilter.endDate, analyticsTasks);
-  }, [dateFilter.startDate, dateFilter.endDate, analyticsTasks, tasksLoading, loadAnalytics]);
+  }, [dateFilter.startDate, dateFilter.endDate, analyticsTasks, tasksLoading, dateRangeWarning, loadAnalytics]);
 
   const handlePresetClick = (preset: DatePreset) => {
     if (preset === 'custom') {
@@ -308,6 +319,9 @@ export default function Analytics() {
 
   const activeTrendPoints = useMemo(() => {
     if (!trends) return [];
+    if (trendMode === 'monthly') {
+      return trends.monthly && trends.monthly.length > 0 ? trends.monthly : trends.weekly;
+    }
     return trendMode === 'daily' ? trends.daily : trends.weekly;
   }, [trends, trendMode]);
 
@@ -373,6 +387,13 @@ export default function Analytics() {
             </div>
           </div>
         </section>
+
+        {/* Date Range Guard Warning */}
+        {dateRangeWarning && (
+          <div className="analytics-warning-banner" role="alert">
+            <span>{dateRangeWarning}</span>
+          </div>
+        )}
 
         {/* Error Banner */}
         {error && (
@@ -481,6 +502,15 @@ export default function Analytics() {
                   >
                     Weekly
                   </button>
+                  {trends?.monthly && trends.monthly.length > 0 && (
+                    <button
+                      type="button"
+                      className={`trend-toggle-btn ${trendMode === 'monthly' ? 'active' : ''}`}
+                      onClick={() => setTrendMode('monthly')}
+                    >
+                      Monthly
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -658,11 +688,26 @@ export default function Analytics() {
                       {mlInsights.message || 'ML insights not available yet.'}
                     </p>
                   ) : mlInsights && mlInsights.insights.length > 0 ? (
-                    <ul className="ml-insights-list">
-                      {mlInsights.insights.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
+                    <>
+                      <ul className="ml-insights-list">
+                        {mlInsights.insights.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                      {mlInsights.anomalies && mlInsights.anomalies.length > 0 && (
+                        <div className="ml-anomalies-block">
+                          <span className="ml-sub-heading">Detected Anomalies</span>
+                          <div className="ml-anomalies-list">
+                            {mlInsights.anomalies.map((anomaly, idx) => (
+                              <div key={`${anomaly.date}-${idx}`} className="ml-anomaly-item">
+                                <span className="anomaly-date-badge">{anomaly.date}</span>
+                                <span className="anomaly-reason">{anomaly.reason}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <p className="panel-empty-note">No productivity insights generated yet.</p>
                   )}
@@ -686,6 +731,15 @@ export default function Analytics() {
                               <span>{key.replace(/_/g, ' ')}</span>
                               <strong>{val}</strong>
                             </div>
+                          ))}
+                        </div>
+                      )}
+                      {workloadPattern.clusters && workloadPattern.clusters.length > 1 && (
+                        <div className="cluster-pills-row">
+                          {workloadPattern.clusters.map((cluster) => (
+                            <span key={cluster.cluster_id} className="cluster-mini-pill">
+                              {cluster.label} · {cluster.week_count}w
+                            </span>
                           ))}
                         </div>
                       )}
@@ -743,12 +797,17 @@ export default function Analytics() {
                         <>
                           <div className="estimate-value-row">
                             <span>Estimated Turnaround:</span>
-                            <strong>{estimateResult.estimated_days} day(s)</strong>
+                            <strong>
+                              ~{estimateResult.estimated_days} day(s)
+                              {typeof estimateResult.estimated_hours === 'number'
+                                ? ` (${estimateResult.estimated_hours.toFixed(1)} hrs)`
+                                : ''}
+                            </strong>
                           </div>
-                          {estimateResult.confidence && (
-                            <span className="estimate-confidence">
-                              Confidence: {estimateResult.confidence}
-                            </span>
+                          {estimateResult.warnings && estimateResult.warnings.length > 0 && (
+                            <p className="estimate-friendly-note">
+                              Estimate based on task data — accuracy improves as you complete more tasks.
+                            </p>
                           )}
                         </>
                       )}
