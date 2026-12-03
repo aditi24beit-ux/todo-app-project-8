@@ -71,6 +71,10 @@ export default function AppLayout({ children, pageTitle }: AppLayoutProps) {
                 <span className="nav-icon">✓</span>
                 <span>My Tasks</span>
               </NavLink>
+              <NavLink to="/analytics" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={closeMobileMenu}>
+                <span className="nav-icon">📊</span>
+                <span>Analytics</span>
+              </NavLink>
               <NavLink to="/add-task" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} onClick={closeMobileMenu}>
                 <span className="nav-icon">+</span>
                 <span>Add Task</span>
