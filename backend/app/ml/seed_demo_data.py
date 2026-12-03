@@ -164,8 +164,8 @@ def generate_demo_tasks(
             idx += 1
             records.append(
                 {
-                    "title": f"{topic_title} #{idx}",
-                    "description": topic_desc,
+                    "title": f"{DEMO_TASK_PREFIX}{topic_title} #{idx}",
+                    "description": f"{topic_desc} [ml-demo-seed]",
                     "status": status,
                     "priority": priority,
                     "due_date": due_date,
@@ -186,13 +186,16 @@ def _get_or_create_demo_user(
     """Fetch dedicated demo user or create it. Refuses personal accounts with non-demo tasks."""
     user = db.query(User).filter(User.email == email).first()
     if user is not None:
-        if email != DEFAULT_DEMO_EMAIL:
-            existing_count = db.query(Task).filter(Task.user_id == user.id).count()
-            if existing_count > 0:
-                raise RuntimeError(
-                    f"Refusing to modify account '{email}': it contains {existing_count} existing task(s). "
-                    "Use a dedicated demo email such as ml-demo@taskflow.local."
-                )
+        non_demo_count = (
+            db.query(Task)
+            .filter(Task.user_id == user.id, ~Task.title.startswith(DEMO_TASK_PREFIX))
+            .count()
+        )
+        if non_demo_count > 0:
+            raise RuntimeError(
+                f"Refusing to modify account '{email}': it contains {non_demo_count} non-demo task(s). "
+                "Use a dedicated demo email such as ml-demo@taskflow.local."
+            )
         return user, False
 
     user = User(
@@ -230,7 +233,7 @@ def cleanup_demo_tasks(
 
         deleted = (
             session.query(Task)
-            .filter(Task.user_id == user.id)
+            .filter(Task.user_id == user.id, Task.title.startswith(DEMO_TASK_PREFIX))
             .delete(synchronize_session=False)
         )
         session.commit()
@@ -267,7 +270,7 @@ def seed_demo_data(
 
         existing_demo_count = (
             session.query(Task)
-            .filter(Task.user_id == user.id)
+            .filter(Task.user_id == user.id, Task.title.startswith(DEMO_TASK_PREFIX))
             .count()
         )
 
@@ -286,7 +289,7 @@ def seed_demo_data(
         if existing_demo_count > 0 and reset:
             deleted_before_seed = (
                 session.query(Task)
-                .filter(Task.user_id == user.id)
+                .filter(Task.user_id == user.id, Task.title.startswith(DEMO_TASK_PREFIX))
                 .delete(synchronize_session=False)
             )
             session.commit()
