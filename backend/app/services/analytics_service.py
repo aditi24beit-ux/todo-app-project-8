@@ -1,0 +1,139 @@
+from collections import Counter
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.models.task import Task
+
+
+def _s(v):
+    # text ya enum dono ko lowercase string bana deta hai
+    return str(getattr(v, "value", v) or "").lower()
+
+
+def _d(v):
+    if v is None:
+        return None
+    return v.date() if isinstance(v, datetime) else v
+
+
+def _is_done(t):
+    return _s(t.status) == "completed"
+
+
+def _done_date(t):
+    # Aditi ka completed_at aane tak updated_at se kaam chalega
+    return _d(getattr(t, "completed_at", None) or getattr(t, "updated_at", None))
+
+
+def _created(t):
+    return _d(getattr(t, "created_at", None))
+
+
+def _tasks(db: Session, user_id: int):
+    return db.query(Task).filter(Task.user_id == user_id).all()
+
+
+def _range(start, end, default_days):
+    end = end or date.today()
+    start = start or (end - timedelta(days=default_days - 1))
+    return start, end
+
+
+def get_summary(db, user_id, start=None, end=None):
+    tasks = _tasks(db, user_id)
+    if start or end:
+        tasks = [t for t in tasks
+                 if _created(t)
+                 and (not start or _created(t) >= start)
+                 and (not end or _created(t) <= end)]
+    today = date.today()
+    completed = [t for t in tasks if _is_done(t)]
+    pending = [t for t in tasks if not _is_done(t)]
+    overdue = [t for t in pending if _d(t.due_date) and _d(t.due_date) < today]
+    total = len(tasks)
+    pct = round(len(completed) / total * 100, 1) if total else 0.0
+    return {"total": total, "completed": len(completed), "pending": len(pending),
+            "overdue": len(overdue), "completion_percentage": pct}
+
+
+def get_trends(db, user_id, start=None, end=None):
+    start, end = _range(start, end, 30)
+    tasks = _tasks(db, user_id)
+    done = Counter(_done_date(t) for t in tasks if _is_done(t))
+    made = Counter(_created(t) for t in tasks)
+
+    daily, weekly, monthly = [], {}, {}
+    day = start
+    while day <= end:
+        c, m = done.get(day, 0), made.get(day, 0)
+        daily.append({"date": day.isoformat(), "completed": c, "created": m})
+        iso = day.isocalendar()
+        wk = f"{iso[0]}-W{iso[1]:02d}"
+        mo = day.strftime("%Y-%m")
+        for key, store in ((wk, weekly), (mo, monthly)):
+            s = store.setdefault(key, {"completed": 0, "created": 0})
+            s["completed"] += c
+            s["created"] += m
+        day += timedelta(days=1)
+
+    to_list = lambda d: [{"label": k, **v} for k, v in d.items()]
+    return {"daily": daily, "weekly": to_list(weekly), "monthly": to_list(monthly)}
+
+
+def get_heatmap(db, user_id, start=None, end=None):
+    start, end = _range(start, end, 90)
+    done = Counter(_done_date(t) for t in _tasks(db, user_id) if _is_done(t))
+    out, day = [], start
+    while day <= end:
+        out.append({"date": day.isoformat(), "count": done.get(day, 0)})
+        day += timedelta(days=1)
+    return out
+
+
+def get_workload(db, user_id):
+    today = date.today()
+    pending = [t for t in _tasks(db, user_id) if not _is_done(t)]
+    overdue = sum(1 for t in pending if _d(t.due_date) and _d(t.due_date) < today)
+
+    upcoming = Counter(_d(t.due_date) for t in pending
+                       if _d(t.due_date) and _d(t.due_date) >= today)
+    upcoming_list = [{"date": d.isoformat(), "count": c} for d, c in sorted(upcoming.items())]
+
+    aging = {"0-2 days": 0, "3-7 days": 0, "8-14 days": 0, "14+ days": 0}
+    for t in pending:
+        if not _created(t):
+            continue
+        age = (today - _created(t)).days
+        key = ("0-2 days" if age <= 2 else "3-7 days" if age <= 7
+               else "8-14 days" if age <= 14 else "14+ days")
+        aging[key] += 1
+    return {"overdue": overdue, "upcoming_by_date": upcoming_list, "backlog_aging": aging}
+
+
+def get_priority_breakdown(db, user_id):
+    c = Counter(_s(t.priority) for t in _tasks(db, user_id))
+    return {"low": c.get("low", 0), "medium": c.get("medium", 0), "high": c.get("high", 0)}
+
+
+def get_deadline_performance(db: Session, user_id, start_date=None, end_date=None):
+    tasks = db.query(Task).filter(Task.user_id == user_id).all()
+    today = date.today()
+    on_time = late = overdue = 0
+
+    for t in tasks:
+        due = _d(t.due_date)
+        if due is None:
+            continue  # due date nahi hai to count nahi karna
+        if _is_done(t):
+            done = _d(_done_date(t))
+            if done is None:
+                continue
+            if done <= due:
+                on_time += 1
+            else:
+                late += 1
+        elif due < today:
+            overdue += 1
+
+    return {"on_time": on_time, "late": late, "overdue": overdue}
